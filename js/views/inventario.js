@@ -457,7 +457,19 @@ function baseToCountUnit(base, unit, supply) {
   return factor > 0 ? base / factor : base;
 }
 
-function updateCountForm(form, ctx, resetUnit = false) {
+function countDecimals(unit) {
+  return unit === 'kg' || unit === 'liter' ? 2 : 0;
+}
+
+/**
+ * Actualiza el formulario de conteo.
+ * - resetUnit: forzar la primera unidad válida (cambió de insumo).
+ * - resetQuantity: descartar la cantidad anterior y volver a precargar el
+ *   inventario estimado del insumo (o 0 si aún no hay conteos).
+ * - convertQuantity: al cambiar de unidad, conservar la cantidad física
+ *   capturada expresándola en la nueva unidad.
+ */
+function updateCountForm(form, ctx, { resetUnit = false, resetQuantity = false, convertQuantity = false } = {}) {
   const supply = currentSupply(form, ctx);
   if (!supply) return;
 
@@ -484,13 +496,35 @@ function updateCountForm(form, ctx, resetUnit = false) {
     help.textContent = `Puedes contar en ${countUnitOptions(supply).map((option) => option.label).join(', ')}.`;
   }
 
+  if (resetQuantity) {
+    // La cantidad pertenecía al insumo anterior: no debe arrastrarse.
+    quantityInput.value = '';
+    prefillNote?.classList.remove('hidden');
+  } else if (
+    convertQuantity &&
+    quantityInput.value !== '' &&
+    previousUnit &&
+    previousUnit !== selected &&
+    options.some((option) => option.value === previousUnit)
+  ) {
+    const previousQuantity = Number(quantityInput.value);
+    if (Number.isFinite(previousQuantity) && previousQuantity >= 0) {
+      const base = countToBase(previousQuantity, previousUnit, supply);
+      const converted = baseToCountUnit(base, selected, supply);
+      const decimals = countDecimals(selected);
+      quantityInput.value = String(
+        Math.round(converted * 10 ** decimals) / 10 ** decimals
+      );
+    }
+  }
+
   // Precargar el conteo con el inventario estimado. Se marca claramente
   // como estimado: nunca se guarda solo, tú decides con el botón Guardar.
   if (quantityInput.value === '') {
     const estimate = ctx.store.getEstimatedInventoryFor(supply, ctx.today);
     if (estimate.quantity !== null) {
       const prefillValue = baseToCountUnit(estimate.quantity, selected, supply);
-      const decimals = selected === 'kg' || selected === 'liter' ? 2 : 0;
+      const decimals = countDecimals(selected);
       quantityInput.value = String(
         Math.round(prefillValue * 10 ** decimals) / 10 ** decimals
       );
@@ -498,14 +532,16 @@ function updateCountForm(form, ctx, resetUnit = false) {
         prefillNote.classList.remove('hidden');
         prefillNote.textContent = `Precargado con el inventario estimado (${baseQuantity(estimate.quantity, getBaseUnitLabel(supply))}) — ajústalo al conteo real antes de guardar.`;
       }
-    } else if (prefillNote) {
-      prefillNote.classList.add('hidden');
+    } else {
+      prefillNote?.classList.add('hidden');
+      if (resetQuantity) quantityInput.value = '0';
     }
   }
 
   // La cantidad se lee DESPUÉS del prellenado para que el preview refleje
   // el valor precargado, no el vacío.
-  const quantity = Number(quantityInput.value);
+  const rawQuantity = quantityInput.value;
+  const quantity = rawQuantity === '' ? NaN : Number(rawQuantity);
 
   if (preview) {
     if (Number.isFinite(quantity) && quantity >= 0) {
@@ -561,26 +597,31 @@ export function bind(root, ctx) {
 
   const form = root.querySelector('#count-form');
   if (form) {
-    form.elements.namedItem('supplyId').addEventListener('change', () => updateCountForm(form, ctx, true));
-    form.elements.namedItem('unit').addEventListener('change', () => updateCountForm(form, ctx));
+    form.elements.namedItem('supplyId').addEventListener('change', () =>
+      updateCountForm(form, ctx, { resetUnit: true, resetQuantity: true })
+    );
+    form.elements.namedItem('unit').addEventListener('change', () =>
+      updateCountForm(form, ctx, { convertQuantity: true })
+    );
     form.elements.namedItem('quantity').addEventListener('input', () => {
-      const prefillNote = form.querySelector('[data-count-prefill]');
-      if (prefillNote && form.elements.namedItem('quantity').value === '') {
-        return; // vacío: se vuelve a precargar al cambiar de insumo
+      const quantityInput = form.elements.namedItem('quantity');
+      form.querySelector('[data-count-prefill]')?.classList.add('hidden');
+      if (quantityInput.value === '') {
+        // Mientras borra, no reprecargar: el cambio de insumo vuelve a hacerlo.
+        const preview = form.querySelector('[data-count-preview]');
+        if (preview) preview.textContent = '';
+        return;
       }
-      prefillNote?.classList.add('hidden');
       updateCountForm(form, ctx);
     });
-    updateCountForm(form, ctx, true);
+    updateCountForm(form, ctx, { resetUnit: true });
 
     handleSubmit(form, async () => {
       const values = readForm(form);
       await ctx.store.addCount(values);
       ctx.toast('Conteo guardado.', 'success');
-      const prefillNote = form.querySelector('[data-count-prefill]');
-      prefillNote?.classList.add('hidden');
       resetFormWithDate(form, ctx.today, ['supplyId']);
-      updateCountForm(form, ctx, false);
+      updateCountForm(form, ctx, { resetQuantity: true });
       ctx.refresh();
     });
 
