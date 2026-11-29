@@ -4,6 +4,12 @@ import assert from 'node:assert/strict';
 import { DataStore } from '../js/services/store.js';
 import { ValidationError } from '../js/core/validation.js';
 
+// Node 20 (el que usa GitHub Actions) no expone navigator. DataStore lo lee
+// al construirse, así que lo simulamos para poder probar el store sin DOM.
+if (typeof globalThis.navigator === 'undefined') {
+  globalThis.navigator = { onLine: true };
+}
+
 const SUPPLY = {
   id: 'base',
   kind: 'supply',
