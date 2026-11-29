@@ -24,7 +24,6 @@ import * as inicio from './views/inicio.js';
 import * as ventas from './views/ventas.js';
 import * as gastos from './views/gastos.js';
 import * as compras from './views/compras.js';
-import * as consumoSemanal from './views/consumo-semanal.js';
 import * as inventario from './views/inventario.js';
 import * as insumos from './views/insumos.js';
 import * as corte from './views/corte.js';
@@ -59,13 +58,6 @@ const NAV_ITEMS = [
     icon: 'cart',
     title: 'Compras',
     subtitle: 'Inventario que entra'
-  },
-  {
-    id: 'consumo-semanal',
-    label: 'Consumo semanal',
-    icon: 'scale',
-    title: 'Consumo semanal',
-    subtitle: 'Promedio y compras sugeridas'
   },
   {
     id: 'inventario',
@@ -111,7 +103,6 @@ const VIEW_MODULES = {
   ventas,
   gastos,
   compras,
-  'consumo-semanal': consumoSemanal,
   inventario,
   insumos,
   corte,
@@ -131,8 +122,6 @@ const state = {
   editingPurchaseId: null,
   editingSaleId: null,
   editingExpenseId: null,
-  purchasePrefill: null,
-  planDate: null,
   corteDate: null,
   mensualMonth: null,
   backupRestore: null,
@@ -300,15 +289,12 @@ function onStoreUpdate(snapshot) {
   if (recordsChanged && !onboardingOpen) scheduleRender();
 }
 
-function navigate(view, options = {}) {
+function navigate(view) {
   const target = VIEW_MODULES[view] ? view : 'inicio';
   state.editingSupplyId = null;
   state.editingPurchaseId = null;
   state.editingSaleId = null;
   state.editingExpenseId = null;
-  state.purchasePrefill = target === 'compras' && options.supplyId
-    ? { supplyId: options.supplyId, quantity: options.quantity ?? '' }
-    : null;
   closeDrawer();
 
   if (window.location.hash === `#${target}`) {
@@ -329,7 +315,6 @@ function handleRoute() {
     state.editingPurchaseId = null;
     state.editingSaleId = null;
     state.editingExpenseId = null;
-    if (next !== 'compras') state.purchasePrefill = null;
   }
   closeDrawer();
   renderView();

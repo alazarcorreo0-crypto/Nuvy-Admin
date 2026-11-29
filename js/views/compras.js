@@ -74,19 +74,11 @@ function renderForm(ctx) {
     ? ctx.snapshot.purchases.find((purchase) => purchase.id === ctx.state.editingPurchaseId)
     : null;
   const editingSupply = editing ? ctx.store.getSupplyById(editing.supplyId) : null;
-  // Al llegar desde "Compras sugeridas", dejamos el insumo (y la cantidad)
-  // ya marcados en el formulario. Se consume una sola vez.
-  const prefill = ctx.state.purchasePrefill;
-  const prefillSupply = prefill && supplies.find((supply) => supply.id === prefill.supplyId);
-  if (prefillSupply) delete ctx.state.purchasePrefill;
-  const selectedSupplyId = editing?.supplyId ?? (prefillSupply?.id ?? '');
-  const formSupply = editingSupply ?? prefillSupply ?? supplies[0] ?? null;
+  const selectedSupplyId = editing?.supplyId ?? '';
+  const formSupply = editingSupply ?? supplies[0] ?? null;
   const initialUnit = editing
     ? (editing.unit ?? editingSupply?.purchaseUnit ?? '')
     : (formSupply?.purchaseUnit ?? '');
-  const initialQuantity = editing
-    ? String(editing.quantity ?? '')
-    : (prefillSupply ? String(prefill.quantity ?? '') : '');
 
   return `
     <section class="card form-card">
@@ -127,7 +119,7 @@ function renderForm(ctx) {
             <div class="input-suffix-wrap">
               <input id="purchase-quantity" name="quantity" type="number" inputmode="decimal"
                 min="0.0001" step="any" required placeholder="Ej. 1"
-                value="${escapeHtml(initialQuantity)}">
+                value="${editing ? escapeHtml(String(editing.quantity)) : ''}">
               <span class="input-suffix" data-purchase-unit>${escapeHtml(initialUnit ? getPurchaseUnitLabel(initialUnit) : 'unidad')}</span>
             </div>
             <span class="field-help" data-purchase-quantity-help>Escribe cuántas bolsas, kg, gramos, piezas o litros compraste.</span>
@@ -205,8 +197,7 @@ export function render(ctx) {
       eyebrow: 'Inventario que entra',
       title: 'Compras',
       subtitle: 'Cada compra suma al inventario del sistema. El consumo se calcula con los conteos físicos.',
-      actions: `${purchases.length ? exportCsvButton('purchases') : ''}
-        <button class="button button-small button-soft" type="button" data-go="consumo-semanal">Ver consumo semanal</button>`
+      actions: purchases.length ? exportCsvButton('purchases') : ''
     })}
 
     ${form}
@@ -300,10 +291,6 @@ function updatePurchaseForm(form, ctx, { resetUnit = false } = {}) {
 }
 
 export function bind(root, ctx) {
-  root.querySelectorAll('[data-go]').forEach((button) => {
-    button.addEventListener('click', () => ctx.navigate(button.dataset.go));
-  });
-
   root.querySelector('[data-export-csv="purchases"]')?.addEventListener('click', () => {
     const purchases = ctx.snapshot.purchases;
     downloadCsv(
@@ -322,7 +309,12 @@ export function bind(root, ctx) {
   });
 
   const form = root.querySelector('#purchase-form');
-  if (!form) return;
+  if (!form) {
+    root.querySelectorAll('[data-go]').forEach((button) => {
+      button.addEventListener('click', () => ctx.navigate(button.dataset.go));
+    });
+    return;
+  }
 
   form.elements.namedItem('supplyId').addEventListener('change', () => updatePurchaseForm(form, ctx, { resetUnit: true }));
   form.querySelector('[name="unit"]')?.addEventListener('change', () => updatePurchaseForm(form, ctx));

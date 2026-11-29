@@ -362,10 +362,6 @@ export function render(ctx) {
           <span class="quick-icon">${icon('clipboard')}</span>
           <span class="quick-copy"><strong>Conteo físico</strong><span>Inventario del viernes</span></span>
         </button>
-        <button class="quick-action" data-go="consumo-semanal">
-          <span class="quick-icon">${icon('scale')}</span>
-          <span class="quick-copy"><strong>Consumo semanal</strong><span>Promedio y qué comprar</span></span>
-        </button>
         <button class="quick-action" data-go="corte">
           <span class="quick-icon">${icon('chart')}</span>
           <span class="quick-copy"><strong>Hacer corte</strong><span>Ganancia real de la semana</span></span>

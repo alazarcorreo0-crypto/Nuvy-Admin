@@ -61,5 +61,5 @@ export const APP_CONFIG = {
    */
   purchaseCushionPercent: 10,
 
-  appVersion: '1.3.0'
+  appVersion: '1.2.0'
 };
