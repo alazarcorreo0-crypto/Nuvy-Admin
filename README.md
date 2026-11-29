@@ -33,7 +33,8 @@ Funciona como una app instalable en el teléfono (PWA), sin cuentas ni contrase�
 23. [Seguridad y respaldos](#seguridad-y-respaldos)
 24. [Problemas frecuentes](#problemas-frecuentes)
 25. [Actualizar la app](#actualizar-la-app)
-26. [Para quien programa (apéndice)](#para-quien-programa-apéndice)
+26. [Consumo semanal promedio](#consumo-semanal-promedio)
+27. [Para quien programa (apéndice)](#para-quien-programa-apéndice)
 
 ---
 
@@ -48,6 +49,7 @@ La app tiene estas pantallas:
 | **Gastos** | Sueldos, renta, luz, agua, gas… Cada gasto se marca como **fijo o variable**, puede ser **recurrente** (semana, quincena, mes) y los retiros del dueño van aparte. Descargable en CSV. |
 | **Compras** | Insumos que entran al inventario, con su costo y la unidad de cada compra. Se pueden **editar** y **deshacer** el borrado. Descargable en CSV. |
 | **Inventario** | Conteo físico de lo que queda, **merma**, estimación del inventario actual con su **valor**, **días que alcanza** y **capital total**. Descargable en CSV. |
+| **Consumo semanal** | Promedio de las últimas 4 semanas por insumo, tendencia y **compra recomendada** con base en ese promedio. |
 | **Insumos** | Catálogo: base de nieve, toppings y **tipos personalizados** (desechables, limpieza, etc.). |
 | **Corte semanal** | Consumo, costo, **dinero que queda en caja**, ganancia real, food cost, compra sugerida, comparación con la semana anterior y **análisis de viabilidad**. |
 | **Corte mensual** | Cómo va el mes: escalera de las ventas a la utilidad neta, comparación con el mes anterior, meta del mes. Imprimible y descargable en CSV. |
@@ -829,7 +831,29 @@ Además:
 
 Los datos **no se pierden** al actualizar: están en Firebase (modo nube) o en el almacenamiento del teléfono (modo local). Los registros viejos siguen válidos: las funciones nuevas son opcionales y no cambian los números de lo que ya tenías capturado.
 
-La versión actual es la **1.2.0**.
+La versión actual es la **1.3.0**.
+
+---
+
+## Consumo semanal promedio
+
+Esta pantalla responde una pregunta sencilla: **¿cuánto estoy consumiendo por semana?** El número principal no es lo que vendiste, sino lo que tus conteos dicen que se fue del inventario:
+
+```text
+Consumo de las últimas 4 semanas ÷ 4 = promedio por semana
+```
+
+Para cada insumo muestra:
+
+- **Promedio por semana** de las últimas 4 semanas.
+- **Consumo de la semana elegida**, para compararlo contra el promedio.
+- **Tendencia:** si ese promedio subió, bajó o se mantuvo frente a las 4 semanas anteriores.
+- **Días que alcanza** el inventario estimado.
+- **Comprar:** recomendación calculada como `promedio semanal × (1 + colchón) − inventario estimado`, redondeada a tu unidad de compra. El colchón es el mismo del corte semanal (`purchaseCushionPercent` en `js/config.js`, 10 % por defecto).
+
+También hay un resumen con la **base consumida por semana**, los días que alcanza y el **costo estimado de la recomendación** comparado con tus ventas semanales promedio. Desde cada fila puedes abrir **Compras** con el insumo y la cantidad ya marcados.
+
+Si un insumo no tiene conteos que abarquen varias semanas, aparece en **Sin historial suficiente** en vez de mostrar un promedio inventado. Las ventas nunca descuentan inventario: todo sale de los conteos físicos.
 
 ---
 
@@ -854,6 +878,7 @@ js/
     validation.js          Validación de formularios, periodos y categorías
     inventory.js           Conteos, compras, consumo diario y costo ponderado
     weekly-cut.js          Corte semanal (prorrateo, merma, food cost, sugerencias)
+    purchase-plan.js       Consumo semanal promedio y compra recomendada
     monthly-cut.js         Corte mensual (escalera de utilidades)
     backup.js              Respaldo y restauración JSON
   services/
@@ -863,7 +888,7 @@ js/
     store.js               API central de datos (getWeeklyCut, getMonthlyCut…)
   ui/                      Componentes e íconos
   views/                   Pantallas (incluye filters.js y mensual.js)
-tests/                     Pruebas con node --test (78 pruebas)
+tests/                     Pruebas con node --test (88 pruebas)
 vendor/firebase/           SDK de Firebase 10.14.1 incluido localmente
 scripts/check-syntax.mjs   Revisión de sintaxis
 ```

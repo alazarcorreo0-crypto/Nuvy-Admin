@@ -10,7 +10,7 @@
  * Cuando publiques cambios importantes, sube el número de VERSION.
  */
 
-const VERSION = 'nuvy-admin-v1.2.0';
+const VERSION = 'nuvy-admin-v1.3.0';
 
 const APP_SHELL = [
   './',
@@ -25,6 +25,7 @@ const APP_SHELL = [
   './js/core/validation.js',
   './js/core/inventory.js',
   './js/core/weekly-cut.js',
+  './js/core/purchase-plan.js',
   './js/core/monthly-cut.js',
   './js/core/backup.js',
   './js/services/settings-store.js',
@@ -38,6 +39,7 @@ const APP_SHELL = [
   './js/views/inicio.js',
   './js/views/insumos.js',
   './js/views/compras.js',
+  './js/views/consumo-semanal.js',
   './js/views/ventas.js',
   './js/views/gastos.js',
   './js/views/inventario.js',

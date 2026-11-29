@@ -24,6 +24,7 @@ import {
   validateWaste
 } from '../core/validation.js';
 import { buildWeeklyCut } from '../core/weekly-cut.js';
+import { buildPurchasePlan } from '../core/purchase-plan.js';
 import { buildMonthlyCut } from '../core/monthly-cut.js';
 import { APP_CONFIG } from '../config.js';
 
@@ -474,6 +475,19 @@ export class DataStore {
   getWeeklyCut(anchorDate) {
     return buildWeeklyCut({
       anchorDate,
+      supplies: this.getSupplies(),
+      purchases: this.getPurchases(),
+      sales: this.getSales(),
+      expenses: this.getExpenses(),
+      counts: this.getCounts(),
+      wastes: this.getWastes()
+    });
+  }
+
+  getPurchasePlan(anchorDate, asOfDate = anchorDate) {
+    return buildPurchasePlan({
+      anchorDate,
+      asOfDate,
       supplies: this.getSupplies(),
       purchases: this.getPurchases(),
       sales: this.getSales(),
