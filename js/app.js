@@ -122,6 +122,7 @@ const state = {
   editingPurchaseId: null,
   editingSaleId: null,
   editingExpenseId: null,
+  editingCountId: null,
   corteDate: null,
   mensualMonth: null,
   backupRestore: null,
@@ -295,6 +296,7 @@ function navigate(view) {
   state.editingPurchaseId = null;
   state.editingSaleId = null;
   state.editingExpenseId = null;
+  state.editingCountId = null;
   closeDrawer();
 
   if (window.location.hash === `#${target}`) {
@@ -315,6 +317,7 @@ function handleRoute() {
     state.editingPurchaseId = null;
     state.editingSaleId = null;
     state.editingExpenseId = null;
+    state.editingCountId = null;
   }
   closeDrawer();
   renderView();

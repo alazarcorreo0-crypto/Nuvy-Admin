@@ -232,6 +232,8 @@ En **Inventario**, la tabla de inventario estimado ahora muestra tres columnas n
 
 Además, al hacer un conteo, el formulario **se precarga con el inventario estimado** y te lo marca claro: *“Precargado con el inventario estimado — ajústalo al conteo real antes de guardar.”* Nunca se guarda solo: tú confirmas con el botón.
 
+Si te equivocaste al capturarlo, toca el botón de **editar** en el conteo de la lista: puedes corregir la fecha, el insumo, la cantidad y la unidad. Al guardar se recalculan el inventario estimado y los cortes. También puedes **cancelar** la edición sin cambios.
+
 ---
 
 ## Simulador de precios
@@ -644,7 +646,7 @@ En **Insumos** puedes crear tus propias categorías además de base, seco y líq
 
 ## Editar, borrar y deshacer
 
-- **Editar:** las **ventas** y los **gastos** se pueden editar después de guardarlos (igual que las compras): toca el botón de editar, corrige lo que sea y guarda. El corte se recalcula solo.
+- **Editar:** las **ventas**, los **gastos**, las **compras** y los **conteos físicos** se pueden editar después de guardarlos: toca el botón de editar, corrige lo que sea y guarda. El corte se recalcula solo.
 - **Borrar:** al borrar una venta, gasto, compra, merma o cierre, aparece abajo un aviso con el botón **Deshacer** durante unos segundos.
 - **Deshacer:** toca el botón antes de que desaparezca y el registro vuelve **exactamente como estaba**, con su misma fecha e identidad. Sirve también entre teléfonos: al deshacer, la app restaura el mismo registro en lugar de crear uno nuevo.
 

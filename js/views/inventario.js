@@ -76,35 +76,49 @@ function renderForm(ctx) {
     });
   }
 
-  const first = supplies[0];
-  const firstUnit = countUnitOptions(first)[0]?.value ?? 'g';
+  const editing = ctx.state.editingCountId
+    ? ctx.snapshot.counts.find((count) => count.id === ctx.state.editingCountId)
+    : null;
+  const editingSupply = editing ? ctx.store.getSupplyById(editing.supplyId) : null;
+  // Si el insumo del conteo ya no existe, no se puede corregir: se ofrece
+  // el formulario de alta normal en lugar de dejar un formulario inválido.
+  const activeEdit = editing && editingSupply ? editing : null;
+  const formSupply = editingSupply ?? supplies[0];
+  const firstUnit = countUnitOptions(formSupply)[0]?.value ?? 'g';
+  const initialQuantity = activeEdit
+    ? String(activeEdit.enteredQuantity ?? activeEdit.quantity ?? '')
+    : '';
 
   return `
     <section class="card form-card">
       <div class="card-header">
         <div>
-          <h2>Conteo físico</h2>
-          <p>Escribe cuánto queda físicamente. Puedes contar en gramos, kilos, bolsas, piezas, mililitros o litros.</p>
+          <h2>${activeEdit ? 'Editar conteo' : 'Conteo físico'}</h2>
+          <p>${activeEdit
+            ? 'Corrige la fecha, el insumo, la cantidad o la unidad. El inventario y los cortes se recalculan al guardar.'
+            : 'Escribe cuánto queda físicamente. Puedes contar en gramos, kilos, bolsas, piezas, mililitros o litros.'}</p>
         </div>
+        ${activeEdit ? '<button type="button" class="button button-small button-ghost" data-cancel-count-edit>Cancelar</button>' : ''}
       </div>
 
       <form id="count-form" novalidate>
         <div class="form-grid">
           <div class="field">
             <label for="count-date">Fecha del conteo</label>
-            <input id="count-date" name="date" type="date" required value="${ctx.today}">
+            <input id="count-date" name="date" type="date" required value="${activeEdit?.date ?? ctx.today}">
           </div>
           <div class="field">
             <label for="count-supply">Insumo</label>
             <select id="count-supply" name="supplyId" required>
-              ${supplyOptions(supplies, '')}
+              ${supplyOptions(supplies, activeEdit?.supplyId ?? '')}
             </select>
           </div>
           <div class="field">
             <label for="count-quantity">Cantidad física</label>
             <div class="input-suffix-wrap">
               <input id="count-quantity" name="quantity" type="number" inputmode="decimal"
-                min="0" step="0.01" required placeholder="Ej. 3000">
+                min="0" step="0.01" required placeholder="Ej. 3000"
+                ${activeEdit ? `value="${escapeHtml(initialQuantity)}"` : ''}>
               <span class="input-suffix" data-count-unit>g</span>
             </div>
             <span class="field-help" data-count-help>Puedes escribir 0 si se acabó.</span>
@@ -112,7 +126,7 @@ function renderForm(ctx) {
           <div class="field">
             <label for="count-unit">Unidad del conteo</label>
             <select id="count-unit" name="unit" required>
-              ${unitOptions(first, firstUnit)}
+              ${unitOptions(formSupply, activeEdit?.enteredUnit ?? firstUnit)}
             </select>
           </div>
           <div class="field field-span-2">
@@ -121,7 +135,7 @@ function renderForm(ctx) {
           </div>
         </div>
         <div class="form-actions">
-          <button class="button button-primary" type="submit">${icon('clipboard')} Guardar conteo</button>
+          <button class="button button-primary" type="submit">${icon(activeEdit ? 'check' : 'clipboard')} ${activeEdit ? 'Guardar cambios' : 'Guardar conteo'}</button>
         </div>
       </form>
     </section>
@@ -302,6 +316,9 @@ function renderCountItem(count, ctx) {
         </div>
       </div>
       <div class="record-actions">
+        ${supply ? `<button class="record-edit" type="button" data-edit-count="${count.id}" aria-label="Editar conteo">
+          ${icon('edit')}
+        </button>` : ''}
         <button class="record-delete" type="button" data-delete-count="${count.id}" aria-label="Borrar conteo">
           ${icon('trash')}
         </button>
@@ -614,12 +631,25 @@ export function bind(root, ctx) {
       }
       updateCountForm(form, ctx);
     });
-    updateCountForm(form, ctx, { resetUnit: true });
+    // Al editar se conserva la unidad capturada; al dar de alta no hay insumo
+    // seleccionado todavía y updateCountForm termina sin hacer cambios.
+    updateCountForm(form, ctx);
 
     handleSubmit(form, async () => {
       const values = readForm(form);
-      await ctx.store.addCount(values);
-      ctx.toast('Conteo guardado.', 'success');
+      const editingId = ctx.state.editingCountId;
+      const editing = editingId
+        ? ctx.snapshot.counts.find((count) => count.id === editingId)
+        : null;
+      if (editing) {
+        await ctx.store.updateCount(editing.id, values);
+        ctx.state.editingCountId = null;
+        ctx.toast('Conteo actualizado. Inventario y cortes recalculados.', 'success');
+      } else {
+        await ctx.store.addCount(values);
+        ctx.toast('Conteo guardado.', 'success');
+      }
+      ctx.state.editingCountId = null;
       resetFormWithDate(form, ctx.today, ['supplyId']);
       updateCountForm(form, ctx, { resetQuantity: true });
       ctx.refresh();
@@ -630,6 +660,19 @@ export function bind(root, ctx) {
       form.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
 
+    root.querySelectorAll('[data-edit-count]').forEach((button) => {
+      button.addEventListener('click', () => {
+        ctx.state.editingCountId = button.dataset.editCount;
+        ctx.refresh();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    });
+
+    root.querySelector('[data-cancel-count-edit]')?.addEventListener('click', () => {
+      ctx.state.editingCountId = null;
+      ctx.refresh();
+    });
+
     root.querySelectorAll('[data-delete-count]').forEach((button) => {
       button.addEventListener('click', async () => {
         if (!confirmDelete('¿Borrar este conteo? El inventario estimado cambiará.')) return;
@@ -637,6 +680,7 @@ export function bind(root, ctx) {
           (item) => item.id === button.dataset.deleteCount
         );
         if (!count) return;
+        if (ctx.state.editingCountId === count.id) ctx.state.editingCountId = null;
         try {
           await deleteWithUndo(ctx, count, 'Conteo borrado.');
         } catch (error) {

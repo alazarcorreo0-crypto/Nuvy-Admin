@@ -465,6 +465,32 @@ export class DataStore {
     });
   }
 
+  /**
+   * Corrige un conteo ya capturado. Conserva el id y createdAt para que la
+   * sincronización entre teléfonos lo siga viendo como el mismo registro,
+   * y recalcula la cantidad base con el insumo y la unidad actuales.
+   */
+  async updateCount(id, input) {
+    const existing = this.records.find(
+      (record) => record.id === id && record.kind === 'count'
+    );
+    if (!existing) throw new ValidationError('No se encontró el conteo.');
+
+    const supply = this.getSupplyById(input.supplyId);
+    const data = validateCount(input, supply);
+    const base = countToBase(data.quantity, data.unit, supply);
+    return this.updateRecord(id, {
+      date: data.date,
+      supplyId: supply.id,
+      supplyName: supply.name,
+      quantity: base,
+      enteredQuantity: data.quantity,
+      enteredUnit: data.unit,
+      contentPerUnit: supply.contentPerUnit,
+      baseUnit: getBaseUnitLabel(supply)
+    });
+  }
+
   async migrate(records) {
     if (typeof this.adapter.migrate === 'function') {
       await this.adapter.migrate(records);
