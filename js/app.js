@@ -125,6 +125,7 @@ const state = {
   editingCountId: null,
   corteDate: null,
   mensualMonth: null,
+  mensualRange: null,
   backupRestore: null,
   viewFilters: {},
   pendingRender: false,

@@ -5,8 +5,11 @@ import { getWeekRange } from '../js/core/dates.js';
 import {
   buildMonthComparison,
   buildMonthlyCut,
+  buildRangeCut,
   hasMonthActivity,
+  isCalendarMonthRange,
   monthRange,
+  previousRange,
   shiftMonth
 } from '../js/core/monthly-cut.js';
 
@@ -264,4 +267,103 @@ test('las semanas del mes empiezan en sábado para calcular conteos', () => {
   const week = getWeekRange('2026-11-05');
   assert.equal(week.start, '2026-10-31');
   assert.equal(week.end, '2026-11-06');
+});
+
+/* ── Corte con fechas libres ────────────────────────────────────────────── */
+
+test('previousRange da el periodo anterior de la misma duración', () => {
+  // Del 8 de diciembre al 7 de enero → del 7 de noviembre al 7 de diciembre
+  // (31 días, la misma duración, pegado al periodo actual).
+  assert.deepEqual(previousRange('2026-12-08', '2027-01-07'), {
+    start: '2026-11-07',
+    end: '2026-12-07'
+  });
+
+  // Un mes de calendario completo mira hacia atrás 31 días corridos.
+  assert.deepEqual(previousRange('2026-12-01', '2026-12-31'), {
+    start: '2026-10-31',
+    end: '2026-11-30'
+  });
+
+  assert.throws(() => previousRange('2026-12-31', '2026-12-01'));
+  assert.throws(() => previousRange('ayer', 'hoy'));
+});
+
+test('isCalendarMonthRange distingue un mes normal de un rango libre', () => {
+  assert.equal(isCalendarMonthRange('2026-12-01', '2026-12-31'), true);
+  assert.equal(isCalendarMonthRange('2026-02-01', '2028-02-28'), false);
+  assert.equal(isCalendarMonthRange('2026-12-08', '2027-01-07'), false);
+});
+
+test('buildRangeCut parte el corte en la fecha que el negocio elija', () => {
+  // El negocio hace un conteo nuevo el 8 de diciembre y quiere contar del
+  // 8-dic al 31-dic. Lo de noviembre y lo anterior no debe entrar.
+  const { month, ...rest } = monthScenario();
+  const cut = buildRangeCut({
+    ...rest,
+    start: '2026-12-08',
+    end: '2026-12-31',
+    sales: [
+      sale({ amount: 8000, date: '2026-12-05' }), // antes del corte: no cuenta
+      sale({ amount: 12000, date: '2026-12-20' })
+    ],
+    purchases: [
+      purchase({ date: '2026-12-10', quantity: 1, totalPaid: 200, supplyId: 'base' })
+    ],
+    expenses: [
+      expense({ concept: 'Gasolina', amount: 300, date: '2026-12-15', category: 'variable' })
+    ],
+    counts: [
+      count({ supplyId: 'base', quantity: 4000, date: '2026-12-08' })
+    ],
+    wastes: []
+  });
+
+  // El conteo del 8-dic es el inicial del corte.
+  assert.equal(cut.month, '2026-12');
+  assert.equal(cut.start, '2026-12-08');
+  assert.equal(cut.end, '2026-12-31');
+  assert.equal(cut.monthSales.length, 1);
+  closeTo(cut.totalSales, 12000);
+  closeTo(cut.totalVariableExpenses, 300);
+  closeTo(cut.totalPurchases, 200);
+
+  const row = cut.rows.find((item) => item.supplyId === 'base');
+  // Consumo: 4,000 (conteo del 8) + 5,000 (compra) − conteo final faltante.
+  assert.equal(row.initialCount.date, '2026-12-08');
+  assert.equal(row.missingFinal, true);
+  assert.equal(cut.complete, false);
+});
+
+test('buildRangeCut usa la meta y el rango completos cuando hay conteo final', () => {
+  const { month, ...rest } = monthScenario();
+  const cut = buildRangeCut({
+    ...rest,
+    start: '2026-12-08',
+    end: '2027-01-07',
+    sales: [sale({ amount: 9000, date: '2027-01-02' })],
+    purchases: [],
+    expenses: [],
+    counts: [
+      count({ supplyId: 'base', quantity: 4000, date: '2026-12-08' }),
+      count({ supplyId: 'base', quantity: 2500, date: '2027-01-05' })
+    ],
+    wastes: [waste({ supplyId: 'base', quantity: 200, date: '2026-12-20' })]
+  });
+
+  assert.equal(cut.month, '2026-12');
+  assert.equal(cut.complete, true);
+
+  // Consumo: 4,000 − 2,500 = 1,500 g; 200 de merma → 1,300 vendidos.
+  const row = cut.rows.find((item) => item.supplyId === 'base');
+  assert.equal(row.consumptionBase, 1500);
+  assert.equal(row.soldBase, 1300);
+  closeTo(cut.grossProfit, 9000 - 1300 * 0.04 - 200 * 0.04);
+});
+
+test('buildRangeCut rechaza rangos en orden invertido', () => {
+  const { month, ...rest } = monthScenario();
+  assert.throws(() =>
+    buildRangeCut({ ...rest, start: '2026-12-31', end: '2026-12-01' })
+  );
 });

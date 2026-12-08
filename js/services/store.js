@@ -24,7 +24,7 @@ import {
   validateWaste
 } from '../core/validation.js';
 import { buildWeeklyCut } from '../core/weekly-cut.js';
-import { buildMonthlyCut } from '../core/monthly-cut.js';
+import { buildMonthlyCut, buildRangeCut } from '../core/monthly-cut.js';
 import { APP_CONFIG } from '../config.js';
 
 function nowIso() {
@@ -512,6 +512,24 @@ export class DataStore {
   getMonthlyCut(month) {
     return buildMonthlyCut({
       month,
+      supplies: this.getSupplies(),
+      purchases: this.getPurchases(),
+      sales: this.getSales(),
+      expenses: this.getExpenses(),
+      counts: this.getCounts(),
+      wastes: this.getWastes()
+    });
+  }
+
+  /**
+   * Corte con fechas libres: el negocio elige cuándo empieza y cuándo
+   * cierra el periodo (por ejemplo del 8 de diciembre al 7 de enero) para
+   * partir desde un conteo físico nuevo.
+   */
+  getRangeCut(start, end) {
+    return buildRangeCut({
+      start,
+      end,
       supplies: this.getSupplies(),
       purchases: this.getPurchases(),
       sales: this.getSales(),

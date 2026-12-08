@@ -1,4 +1,9 @@
-import { isDateInRange } from './dates.js';
+import {
+  addDays,
+  daysBetweenDates,
+  isDateInRange,
+  isValidDateString
+} from './dates.js';
 import { sum } from './format.js';
 import { buildSupplyRows, proratedExpenseAmount } from './weekly-cut.js';
 
@@ -39,19 +44,62 @@ export function shiftMonth(monthString, delta) {
 }
 
 /**
- * Corte mensual: la misma lógica del corte semanal pero para el mes de
- * calendario completo.
- *
- * La tabla que produce:
- *   ventas
- *   − costo del producto vendido − merma        = utilidad bruta
- *   − gastos fijos − gastos variables            = utilidad de operación
- *   − retiros del dueño                          = utilidad neta
- *
- * Los gastos recurrentes se prorratean al mes igual que en el corte
- * semanal. Los retiros del dueño no son un gasto: van por separado.
+ * Valida que un rango de corte tenga fechas de calendario válidas y en
+ * orden. Los mensajes son los que verá el usuario en la vista.
  */
-export function buildMonthlyCut({
+export function assertValidCutRange(start, end) {
+  if (!isValidDateString(start) || !isValidDateString(end)) {
+    throw new Error(`Rango de corte inválido: ${start} → ${end}`);
+  }
+  if (start > end) {
+    throw new Error(
+      `El inicio del corte (${start}) no puede ser posterior al fin (${end}).`
+    );
+  }
+}
+
+/**
+ * Periodo anterior de la misma duración, pegado al actual:
+ * si el corte va del 8 de diciembre al 7 de enero, el anterior es
+ * del 8 de noviembre al 7 de diciembre. Sirve para comparar cortes
+ * con fecha libre.
+ */
+export function previousRange(start, end) {
+  assertValidCutRange(start, end);
+  const lengthDays = daysBetweenDates(start, end) + 1;
+  const previousEnd = addDays(start, -1);
+  const previousStart = addDays(previousEnd, -(lengthDays - 1));
+  return { start: previousStart, end: previousEnd };
+}
+
+/**
+ * ¿El rango es exactamente un mes de calendario? Sirve para decidir si la
+ * comparación va contra el mes de calendario anterior (comportamiento de
+ * siempre) o contra el periodo previo de la misma duración.
+ */
+export function isCalendarMonthRange(start, end) {
+  if (!isValidDateString(start) || !isValidDateString(end)) return false;
+  const month = start.slice(0, 7);
+  try {
+    const range = monthRange(month);
+    return range.start === start && range.end === end;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Corte por rango de fechas libre: la misma lógica del corte mensual pero
+ * con cualquier inicio y fin. Así el negocio puede partir el conteo en la
+ * fecha en que hizo el corte físico (por ejemplo del 8 de diciembre al 7
+ * de enero) sin estar amarrado al mes de calendario.
+ *
+ * `month` es opcional: se usa para buscar la meta del periodo; si no viene
+ * se toma el mes de la fecha inicial.
+ */
+export function buildRangeCut({
+  start,
+  end,
   month,
   supplies,
   purchases,
@@ -60,32 +108,35 @@ export function buildMonthlyCut({
   counts,
   wastes = []
 }) {
-  const { start, end } = monthRange(month);
+  assertValidCutRange(start, end);
+  const effectiveMonth = isValidMonthString(month)
+    ? month
+    : start.slice(0, 7);
 
-  const monthSales = sales.filter((sale) => isDateInRange(sale.date, start, end));
-  const monthPurchases = purchases.filter((purchase) =>
+  const rangeSales = sales.filter((sale) => isDateInRange(sale.date, start, end));
+  const rangePurchases = purchases.filter((purchase) =>
     isDateInRange(purchase.date, start, end)
   );
-  const monthRegisteredExpenses = expenses.filter((expense) =>
+  const rangeRegisteredExpenses = expenses.filter((expense) =>
     isDateInRange(expense.date, start, end)
   );
 
-  const monthExpenses = expenses
+  const rangeExpenses = expenses
     .map((expense) => ({
       ...expense,
       proratedAmount: proratedExpenseAmount(expense, start, end)
     }))
     .filter((expense) => expense.proratedAmount > 0);
-  const operatingExpenses = monthExpenses.filter(
+  const operatingExpenses = rangeExpenses.filter(
     (expense) => expense.category !== 'owner'
   );
-  const monthFixedExpenses = operatingExpenses.filter(
+  const rangeFixedExpenses = operatingExpenses.filter(
     (expense) => expense.category === 'fixed'
   );
-  const monthVariableExpenses = operatingExpenses.filter(
+  const rangeVariableExpenses = operatingExpenses.filter(
     (expense) => expense.category !== 'fixed'
   );
-  const ownerWithdrawalRecords = monthExpenses.filter(
+  const ownerWithdrawalRecords = rangeExpenses.filter(
     (expense) => expense.category === 'owner'
   );
 
@@ -96,7 +147,7 @@ export function buildMonthlyCut({
     wastes,
     rangeStart: start,
     rangeEnd: end,
-    // En un mes es normal que el conteo inicial tenga hasta ~5 semanas.
+    // En un corte largo es normal que el conteo inicial tenga hasta ~5 semanas.
     staleInitialDays: 35
   });
 
@@ -124,18 +175,18 @@ export function buildMonthlyCut({
   const supportWasteCost = sum(supportRows.map((row) => row.wasteCost));
   const totalWasteCost = productWasteCost + supportWasteCost;
 
-  const totalSales = sum(monthSales.map((sale) => sale.amount));
+  const totalSales = sum(rangeSales.map((sale) => sale.amount));
   const totalFixedExpenses = sum(
-    monthFixedExpenses.map((expense) => expense.proratedAmount)
+    rangeFixedExpenses.map((expense) => expense.proratedAmount)
   );
   const totalVariableExpenses = sum(
-    monthVariableExpenses.map((expense) => expense.proratedAmount)
+    rangeVariableExpenses.map((expense) => expense.proratedAmount)
   );
   const ownerWithdrawals = sum(
     ownerWithdrawalRecords.map((expense) => expense.proratedAmount)
   );
   const totalPurchases = sum(
-    monthPurchases.map((purchase) => purchase.totalPaid)
+    rangePurchases.map((purchase) => purchase.totalPaid)
   );
 
   const grossProfit = totalSales - productSoldCost - productWasteCost;
@@ -159,11 +210,11 @@ export function buildMonthlyCut({
   const warnings = [];
   if (!complete) {
     warnings.push(
-      `Faltan conteos para: ${missingCounts.join(', ')}. El mes está incompleto y el consumo es parcial.`
+      `Faltan conteos para: ${missingCounts.join(', ')}. El corte está incompleto y el consumo es parcial.`
     );
   }
 
-  const ticketSales = monthSales.filter(
+  const ticketSales = rangeSales.filter(
     (sale) => Number.isInteger(Number(sale.tickets)) && Number(sale.tickets) > 0
   );
   const totalTickets = sum(ticketSales.map((sale) => sale.tickets));
@@ -173,15 +224,15 @@ export function buildMonthlyCut({
       : null;
 
   return {
-    month,
+    month: effectiveMonth,
     start,
     end,
-    monthSales,
-    monthPurchases,
-    monthRegisteredExpenses,
-    monthExpenses,
-    monthFixedExpenses,
-    monthVariableExpenses,
+    monthSales: rangeSales,
+    monthPurchases: rangePurchases,
+    monthRegisteredExpenses: rangeRegisteredExpenses,
+    monthExpenses: rangeExpenses,
+    monthFixedExpenses: rangeFixedExpenses,
+    monthVariableExpenses: rangeVariableExpenses,
     rows: visibleRows,
     allRows: rows,
     complete,
@@ -211,6 +262,42 @@ export function buildMonthlyCut({
       hasTicketData: totalTickets > 0
     }
   };
+}
+
+/**
+ * Corte mensual: la misma lógica del corte semanal pero para el mes de
+ * calendario completo.
+ *
+ * La tabla que produce:
+ *   ventas
+ *   − costo del producto vendido − merma        = utilidad bruta
+ *   − gastos fijos − gastos variables            = utilidad de operación
+ *   − retiros del dueño                          = utilidad neta
+ *
+ * Los gastos recurrentes se prorratean al mes igual que en el corte
+ * semanal. Los retiros del dueño no son un gasto: van por separado.
+ */
+export function buildMonthlyCut({
+  month,
+  supplies,
+  purchases,
+  sales,
+  expenses,
+  counts,
+  wastes = []
+}) {
+  const { start, end } = monthRange(month);
+  return buildRangeCut({
+    start,
+    end,
+    month,
+    supplies,
+    purchases,
+    sales,
+    expenses,
+    counts,
+    wastes
+  });
 }
 
 /**

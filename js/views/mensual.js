@@ -1,8 +1,16 @@
 import {
+  isCalendarMonthRange,
+  monthRange,
+  previousRange,
   buildMonthComparison,
   shiftMonth
 } from '../core/monthly-cut.js';
-import { formatDateLong } from '../core/dates.js';
+import {
+  formatDateLong,
+  formatDateShort,
+  formatWeekRange,
+  isValidDateString
+} from '../core/dates.js';
 import { baseQuantity, money, number } from '../core/format.js';
 import {
   emptyState,
@@ -22,14 +30,40 @@ function monthValue(ctx) {
   return ctx.today.slice(0, 7);
 }
 
-function monthLabel(month) {
-  const [year, monthNumber] = month.split('-').map(Number);
-  const date = new Date(Date.UTC(year, monthNumber - 1, 1));
-  return date.toLocaleDateString('es-MX', {
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC'
-  });
+/**
+ * Rango del corte en revisión. Si el usuario eligió fechas libres se usan
+ * esas; si no, cae al mes de calendario seleccionado.
+ */
+function rangeValue(ctx) {
+  const stored = ctx.state.mensualRange;
+  if (
+    stored &&
+    isValidDateString(stored.start) &&
+    isValidDateString(stored.end) &&
+    stored.start <= stored.end
+  ) {
+    return { start: stored.start, end: stored.end, custom: true };
+  }
+  const { start, end } = monthRange(monthValue(ctx));
+  return { start, end, custom: false };
+}
+
+function cutRangeLabel(range) {
+  return `${formatDateShort(range.start)} al ${formatDateShort(range.end)}`;
+}
+
+/**
+ * Contra qué se compara el corte:
+ * - Si es un mes de calendario completo, contra el mes de calendario
+ *   anterior (el comportamiento de siempre).
+ * - Si es un corte con fechas libres, contra el periodo anterior de la
+ *   misma duración (del 8-dic al 7-ene se compara contra el 8-nov al 7-dic).
+ */
+function previousCutRange(cut) {
+  if (isCalendarMonthRange(cut.start, cut.end)) {
+    return monthRange(shiftMonth(cut.month, -1));
+  }
+  return previousRange(cut.start, cut.end);
 }
 
 function percent(value, decimals = 1) {
@@ -39,17 +73,21 @@ function percent(value, decimals = 1) {
   return `${number(Number(value) * 100, decimals)}%`;
 }
 
-function renderToolbar(ctx, month) {
+function renderToolbar(ctx, range) {
   return `
     <div class="week-toolbar no-print">
       <div class="field">
-        <label for="mensual-month">Mes que quieres revisar</label>
-        <input id="mensual-month" name="month" type="month" value="${month}">
+        <label for="mensual-start">Inicio del corte</label>
+        <input id="mensual-start" name="start" type="date" value="${range.start}">
+      </div>
+      <div class="field">
+        <label for="mensual-end">Fin del corte</label>
+        <input id="mensual-end" name="end" type="date" value="${range.end}">
       </div>
       <div class="week-nav">
-        <button class="button button-small" type="button" data-month-prev>${icon('arrowLeft')} Anterior</button>
-        <button class="button button-small" type="button" data-month-current>Mes actual</button>
-        <button class="button button-small" type="button" data-month-next>Siguiente ${icon('arrowRight')}</button>
+        <button class="button button-small" type="button" data-range-prev>${icon('arrowLeft')} Periodo anterior</button>
+        <button class="button button-small" type="button" data-range-month>Mes actual</button>
+        <button class="button button-small" type="button" data-range-today>Empezar hoy</button>
       </div>
     </div>
   `;
@@ -117,7 +155,11 @@ function renderIncomeStatement(cut) {
 }
 
 function renderComparison(ctx, cut) {
-  const previous = ctx.store.getMonthlyCut(shiftMonth(cut.month, -1));
+  const previousRangeDates = previousCutRange(cut);
+  const previous = ctx.store.getRangeCut(
+    previousRangeDates.start,
+    previousRangeDates.end
+  );
   const comparison = buildMonthComparison(cut, previous);
 
   if (!comparison.hasPrevious) {
@@ -125,7 +167,7 @@ function renderComparison(ctx, cut) {
       tone: 'info',
       iconName: 'chart',
       title: 'Sin comparación',
-      text: 'El mes anterior no tiene ventas, gastos ni compras registradas. Cuando captures un mes más, aquí vas a ver si vas arriba o abajo.'
+      text: 'El periodo anterior no tiene ventas, gastos ni compras registradas. Cuando captures un periodo más, aquí vas a ver si vas arriba o abajo.'
     });
   }
 
@@ -135,9 +177,9 @@ function renderComparison(ctx, cut) {
         .map((row) => {
           const deltaText =
             row.changeType === 'flat'
-              ? 'igual que el mes pasado'
+              ? 'igual que el periodo anterior'
               : row.changeType === 'new'
-                ? 'nuevo: el mes pasado fue cero'
+                ? 'nuevo: el periodo anterior fue cero'
                 : `${row.diff >= 0 ? '+' : '−'}${money(Math.abs(row.diff))} (${row.pct >= 0 ? '+' : '−'}${percent(Math.abs(row.pct), 0)})`;
           const arrow = row.changeType === 'changed' || row.changeType === 'new'
             ? icon(row.diff >= 0 ? 'arrowRight' : 'arrowLeft')
@@ -146,11 +188,11 @@ function renderComparison(ctx, cut) {
             <div class="compare-row">
               <div class="compare-label">
                 <strong>${escapeHtml(row.label)}</strong>
-                <span>Del ${escapeHtml(monthLabel(shiftMonth(cut.month, -1)))}</span>
+                <span>Del ${escapeHtml(formatWeekRange(previousRangeDates.start, previousRangeDates.end))}</span>
               </div>
               <div class="compare-value">
                 <strong>${money(row.current)}</strong>
-                <span class="compare-delta is-${row.tone}">${arrow} ${deltaText} vs mes anterior</span>
+                <span class="compare-delta is-${row.tone}">${arrow} ${deltaText} vs periodo anterior</span>
               </div>
             </div>
           `;
@@ -232,7 +274,7 @@ function renderSupplyRows(cut) {
       <div class="section-heading">
         <div>
           <h2>Detalle por insumo</h2>
-          <p>Consumo del mes: inventario inicial + compras del mes − inventario final. La merma se separa de lo vendido.</p>
+          <p>Consumo del corte: inventario inicial + compras del periodo − inventario final. La merma se separa de lo vendido.</p>
         </div>
       </div>
       ${cut.rows
@@ -295,15 +337,16 @@ function renderSupplyRows(cut) {
 }
 
 export function render(ctx) {
-  const month = monthValue(ctx);
-  const cut = ctx.store.getMonthlyCut(month);
+  const range = rangeValue(ctx);
+  const cut = ctx.store.getRangeCut(range.start, range.end);
+  const rangeLabelText = cutRangeLabel(range);
 
   const missingNotice = cut.complete
     ? ''
     : notice({
         tone: 'warning',
         iconName: 'alert',
-        title: 'El mes está incompleto',
+        title: 'El corte está incompleto',
         text: cut.warnings.join(' ')
       });
 
@@ -316,16 +359,16 @@ export function render(ctx) {
   if (noActivity) {
     return `
       ${pageHeader({
-        eyebrow: 'Cómo va el mes',
+        eyebrow: 'Cómo va el periodo',
         title: 'Corte mensual',
-        subtitle: `Mes en revisión: ${monthLabel(month)}`,
+        subtitle: `Corte en revisión: del ${rangeLabelText}`,
         actions: '<button class="button button-small no-print" type="button" data-print-mensual>Imprimir</button>'
       })}
-      ${renderToolbar(ctx, month)}
+      ${renderToolbar(ctx, range)}
       ${emptyState({
         iconName: 'calendar',
-        title: 'No hay actividad en este mes',
-        text: 'Registra ventas, gastos, compras y conteos dentro del mes para poder calcular el corte mensual.',
+        title: 'No hay actividad en este periodo',
+        text: 'Registra ventas, gastos, compras y conteos dentro del corte para poder calcular los números.',
         action: '<button class="button button-soft" data-go="ventas">Registrar una venta</button>'
       })}
     `;
@@ -336,18 +379,18 @@ export function render(ctx) {
 
   return `
     ${pageHeader({
-      eyebrow: 'Cómo va el mes',
+      eyebrow: 'Cómo va el periodo',
       title: 'Corte mensual',
-      subtitle: `Mes en revisión: ${monthLabel(month)}`,
+      subtitle: `Corte en revisión: del ${rangeLabelText}`,
       actions: '<button class="button button-small no-print" type="button" data-export-mensual>CSV</button><button class="button button-small no-print" type="button" data-print-mensual>Imprimir</button>'
     })}
 
-    ${renderToolbar(ctx, month)}
+    ${renderToolbar(ctx, range)}
     ${missingNotice}
 
     <section class="cut-hero">
       <p class="eyebrow" style="color:rgba(255,255,255,.78)">Corte mensual</p>
-      <h2>${escapeHtml(monthLabel(month))}</h2>
+      <h2>Del ${escapeHtml(rangeLabelText)}</h2>
       <p>Del ${formatDateLong(cut.start)} al ${formatDateLong(cut.end)}. Los gastos recurrentes se cobran por día, así que la renta mensual cae completa aquí.</p>
       <div class="cut-summary">
         <article class="stat-card cut-profit">
@@ -386,7 +429,7 @@ export function render(ctx) {
       <div class="section-heading">
         <div>
           <h2>Resumen</h2>
-          <p>Los números clave del mes.</p>
+          <p>Los números clave del corte.</p>
         </div>
       </div>
       <div class="stats-grid">
@@ -424,8 +467,8 @@ export function render(ctx) {
     <section class="section">
       <div class="section-heading">
         <div>
-          <h2>Comparado con el mes anterior</h2>
-          <p>Cómo te fue contra el mes pasado.</p>
+          <h2>Comparado con el periodo anterior</h2>
+          <p>Cómo te fue contra el corte previo.</p>
         </div>
       </div>
       ${renderComparison(ctx, cut)}
@@ -434,8 +477,8 @@ export function render(ctx) {
     <section class="section">
       <div class="section-heading">
         <div>
-          <h2>Tu meta del mes</h2>
-          <p>Cómo va ${escapeHtml(monthLabel(month))} contra lo que te propusiste.</p>
+          <h2>Tu meta del corte</h2>
+          <p>Cómo va del ${escapeHtml(rangeLabelText)} contra lo que te propusiste.</p>
         </div>
       </div>
       ${renderGoal(ctx, cut)}
@@ -445,29 +488,49 @@ export function render(ctx) {
   `;
 }
 
+function endOfCurrentMonth(today) {
+  return monthRange(today.slice(0, 7)).end;
+}
+
+function setCutRange(ctx, start, end) {
+  if (!isValidDateString(start) || !isValidDateString(end)) {
+    ctx.toast('Elige fechas válidas para el corte.', 'error');
+    return;
+  }
+  if (start > end) {
+    ctx.toast('El inicio del corte no puede ser después del fin.', 'error');
+    return;
+  }
+  ctx.state.mensualRange = { start, end };
+  ctx.refresh();
+}
+
 export function bind(root, ctx) {
-  const monthInput = root.querySelector('#mensual-month');
-  const month = monthValue(ctx);
+  const startInput = root.querySelector('#mensual-start');
+  const endInput = root.querySelector('#mensual-end');
+  const range = rangeValue(ctx);
 
-  monthInput?.addEventListener('change', () => {
-    if (!/^\d{4}-\d{2}$/.test(monthInput.value)) return;
-    ctx.state.mensualMonth = monthInput.value;
-    ctx.refresh();
+  const applyInputs = () => {
+    if (!startInput || !endInput) return;
+    setCutRange(ctx, startInput.value, endInput.value);
+  };
+
+  startInput?.addEventListener('change', applyInputs);
+  endInput?.addEventListener('change', applyInputs);
+
+  root.querySelector('[data-range-prev]')?.addEventListener('click', () => {
+    const previous = previousRange(range.start, range.end);
+    setCutRange(ctx, previous.start, previous.end);
   });
 
-  root.querySelector('[data-month-prev]')?.addEventListener('click', () => {
-    ctx.state.mensualMonth = shiftMonth(month, -1);
-    ctx.refresh();
-  });
-
-  root.querySelector('[data-month-next]')?.addEventListener('click', () => {
-    ctx.state.mensualMonth = shiftMonth(month, 1);
-    ctx.refresh();
-  });
-
-  root.querySelector('[data-month-current]')?.addEventListener('click', () => {
+  root.querySelector('[data-range-month]')?.addEventListener('click', () => {
+    ctx.state.mensualRange = null;
     ctx.state.mensualMonth = ctx.today.slice(0, 7);
     ctx.refresh();
+  });
+
+  root.querySelector('[data-range-today]')?.addEventListener('click', () => {
+    setCutRange(ctx, ctx.today, endOfCurrentMonth(ctx.today));
   });
 
   root.querySelectorAll('[data-print-mensual]').forEach((button) => {
@@ -479,9 +542,9 @@ export function bind(root, ctx) {
   });
 
   root.querySelector('[data-export-mensual]')?.addEventListener('click', () => {
-    const cut = ctx.store.getMonthlyCut(month);
+    const cut = ctx.store.getRangeCut(range.start, range.end);
     downloadCsv(
-      `nuvy-mensual-${cut.month}.csv`,
+      `nuvy-corte-${cut.start}_${cut.end}.csv`,
       ['Renglón', 'Monto (MXN)'],
       [
         ['Ventas', cut.totalSales],
