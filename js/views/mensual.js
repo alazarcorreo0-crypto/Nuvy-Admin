@@ -266,7 +266,7 @@ function renderGoal(ctx, cut) {
   return blocks.join('') || '';
 }
 
-function renderSupplyRows(cut) {
+function renderSupplyRows(cut, isOpen = false) {
   if (cut.rows.length === 0) return '';
 
   return `
@@ -294,7 +294,9 @@ function renderSupplyRows(cut) {
                   </p>
                 </div>
                 ${row.missingFinal
-                  ? '<span class="badge badge-danger">Falta conteo final</span>'
+                  ? isOpen
+                    ? '<span class="badge badge-warning">Conteo de cierre pendiente</span>'
+                    : '<span class="badge badge-danger">Falta conteo final</span>'
                   : '<span class="badge badge-success">Completo</span>'}
               </div>
               <div class="cut-grid">
@@ -341,14 +343,27 @@ export function render(ctx) {
   const cut = ctx.store.getRangeCut(range.start, range.end);
   const rangeLabelText = cutRangeLabel(range);
 
+  // Un corte cuyo fin aún no llega está "en curso": falta el conteo de
+  // cierre y eso no es un error, así que se avisa en tono informativo.
+  // El aviso de corte incompleto (amarillo) queda para los cortes que ya
+  // debieron cerrarse.
+  const cutIsOpen = cut.end >= ctx.today;
+
   const missingNotice = cut.complete
     ? ''
-    : notice({
-        tone: 'warning',
-        iconName: 'alert',
-        title: 'El corte está incompleto',
-        text: cut.warnings.join(' ')
-      });
+    : cutIsOpen
+      ? notice({
+          tone: 'info',
+          iconName: 'calendar',
+          title: 'Corte en curso',
+          text: `Tu conteo del ${formatDateLong(cut.start)} está sirviendo como inventario inicial. El consumo se cierra cuando registres el conteo final el día que termina el corte (${formatDateLong(cut.end)}). Las ventas, gastos y compras del periodo ya se están contando.`
+        })
+      : notice({
+          tone: 'warning',
+          iconName: 'alert',
+          title: 'El corte está incompleto',
+          text: cut.warnings.join(' ')
+        });
 
   const noActivity =
     cut.monthSales.length === 0 &&
@@ -457,7 +472,11 @@ export function render(ctx) {
         ${statCard({
           label: 'Valor del inventario final',
           value: money(cut.totalFinalValue),
-          detail: cut.complete ? 'Lo que quedó al cierre del mes' : 'Parcial: faltan conteos finales',
+          detail: cut.complete
+            ? 'Lo que quedó al cierre del periodo'
+            : cutIsOpen
+              ? 'Corte en curso: falta el conteo de cierre'
+              : 'Parcial: faltan conteos finales',
           tone: 'default',
           iconName: 'box'
         })}
@@ -484,7 +503,7 @@ export function render(ctx) {
       ${renderGoal(ctx, cut)}
     </section>
 
-    ${renderSupplyRows(cut)}
+    ${renderSupplyRows(cut, cutIsOpen)}
   `;
 }
 
